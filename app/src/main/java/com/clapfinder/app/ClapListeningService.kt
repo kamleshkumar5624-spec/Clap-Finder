@@ -1,3 +1,4 @@
+
 package com.clapfinder.app
 
 import android.app.Notification
@@ -7,19 +8,29 @@ import android.app.Service
 import android.content.Intent
 import android.media.AudioFormat
 import android.media.AudioRecord
+import android.media.AudioManager
 import android.media.MediaRecorder
 import android.media.ToneGenerator
-import android.media.AudioManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.Process
+import android.os.SystemClock
 import android.util.Log
 import kotlin.math.sqrt
 
 class ClapListeningService : Service() {
 
     private var audioRecord: AudioRecord? = null
-    private var isRunning = false
+    @Volatile private var isRunning = false
+    private var listeningThread: Thread? = null
+
+    private val alarmHandler = Handler(Looper.getMainLooper())
+    private var toneGenerator: ToneGenerator? = null
+    private var alarmUntil = 0L
+    private var alarmRunnable: Runnable? = null
+
     private var lastClapTime = 0L
 
     companion object {
@@ -39,7 +50,8 @@ class ClapListeningService : Service() {
         flags: Int,
         startId: Int
     ): Int {
-        when (intent?.action) {
+
+        when (intent?.action ?: ACTION_START) {
             ACTION_STOP -> {
                 stopListening()
                 stopForeground(STOP_FOREGROUND_REMOVE)
@@ -47,59 +59,58 @@ class ClapListeningService : Service() {
             }
 
             ACTION_START -> {
-                startForeground(
-                    1,
-                    createNotification()
-                )
+                startForeground(1, createNotification())
                 startListening()
             }
         }
 
-        return START_NOT_STICKY
+        return START_STICKY
     }
 
     private fun startListening() {
         if (isRunning) return
 
-        val sampleRate = 44100
-        val bufferSize = AudioRecord.getMinBufferSize(
+        val sampleRate = 16000
+        val frameSize = 320
+
+        val minBuffer = AudioRecord.getMinBufferSize(
             sampleRate,
             AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT
         )
 
-        if (bufferSize <= 0) {
+        if (minBuffer <= 0) {
+            Log.e(TAG, "Invalid microphone buffer")
             stopSelf()
             return
         }
 
         try {
-            audioRecord = AudioRecord(
+            val recorder = AudioRecord(
                 MediaRecorder.AudioSource.MIC,
                 sampleRate,
                 AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT,
-                bufferSize * 2
+                maxOf(minBuffer, frameSize * 2 * 4)
             )
-
-            val recorder = audioRecord ?: return
 
             if (recorder.state != AudioRecord.STATE_INITIALIZED) {
                 recorder.release()
-                audioRecord = null
                 stopSelf()
                 return
             }
 
+            audioRecord = recorder
             recorder.startRecording()
             isRunning = true
 
-            Thread {
+            listeningThread = Thread {
                 Process.setThreadPriority(
                     Process.THREAD_PRIORITY_AUDIO
                 )
 
-                val buffer = ShortArray(bufferSize / 2)
+                val buffer = ShortArray(frameSize)
+                var noiseFloor = 500.0
 
                 while (isRunning) {
                     val read = recorder.read(
@@ -108,27 +119,82 @@ class ClapListeningService : Service() {
                         buffer.size
                     )
 
-                    if (read > 0) {
-                        var sum = 0.0
+                    if (read != frameSize) continue
 
-                        for (i in 0 until read) {
-                            val value = buffer[i].toDouble()
-                            sum += value * value
+                    var sum = 0.0
+                    var peak = 0
+                    var zeroCrossings = 0
+                    var differenceEnergy = 0.0
+
+                    for (i in 0 until read) {
+                        val value = buffer[i].toInt()
+                        val absolute = kotlin.math.abs(value)
+
+                        if (absolute > peak) {
+                            peak = absolute
                         }
 
-                        val rms = sqrt(sum / read)
+                        sum += value.toDouble() * value
 
-                        if (rms > 7000) {
-                            val now = System.currentTimeMillis()
+                        if (i > 0) {
+                            val previous = buffer[i - 1].toInt()
 
-                            if (now - lastClapTime > 1200) {
-                                lastClapTime = now
-                                playAlert()
+                            if ((value >= 0 && previous < 0) ||
+                                (value < 0 && previous >= 0)
+                            ) {
+                                zeroCrossings++
+                            }
+
+                            val difference =
+                                (value - previous).toDouble()
+
+                            differenceEnergy +=
+                                difference * difference
+                        }
+                    }
+
+                    val rms = sqrt(sum / read)
+                    val crest = peak / (rms + 1.0)
+                    val zeroCrossingRate =
+                        zeroCrossings.toDouble() / read
+
+                    val highFrequencyRatio =
+                        differenceEnergy / (sum + 1.0)
+
+                    // धीरे-धीरे background noise का स्तर सीखें
+                    if (rms < 2500) {
+                        noiseFloor =
+                            noiseFloor * 0.95 + rms * 0.05
+                    }
+
+                    val threshold =
+                        maxOf(2600.0, noiseFloor * 4.5)
+
+                    val clapDetected =
+                        rms > threshold &&
+                        peak > 10000 &&
+                        crest > 2.0 &&
+                        zeroCrossingRate > 0.08 &&
+                        highFrequencyRatio > 0.35
+
+                    if (clapDetected) {
+                        val now = SystemClock.elapsedRealtime()
+
+                        if (now - lastClapTime > 900) {
+                            lastClapTime = now
+
+                            Log.d(TAG, "Possible clap detected")
+
+                            alarmHandler.post {
+                                startAlarm()
                             }
                         }
                     }
                 }
-            }.start()
+            }.apply {
+                name = "ClapDetectionThread"
+                start()
+            }
 
         } catch (e: Exception) {
             Log.e(TAG, "Microphone error", e)
@@ -137,37 +203,81 @@ class ClapListeningService : Service() {
         }
     }
 
-    private fun playAlert() {
+    private fun startAlarm() {
+        // हर नई ताली पर अलार्म की अवधि फिर से 2 मिनट करें
+        alarmUntil = SystemClock.elapsedRealtime() + 120000L
+
+        if (alarmRunnable != null) return
+
         try {
-            val tone = ToneGenerator(
+            toneGenerator = ToneGenerator(
                 AudioManager.STREAM_ALARM,
                 100
             )
 
-            tone.startTone(
-                ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD,
-                1500
-            )
+            val task = object : Runnable {
+                override fun run() {
+                    if (SystemClock.elapsedRealtime() >= alarmUntil) {
+                        stopAlarm()
+                        return
+                    }
 
-            android.os.Handler(mainLooper).postDelayed({
-                tone.release()
-            }, 1800)
+                    try {
+                        toneGenerator?.startTone(
+                            ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD,
+                            1800
+                        )
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Alarm tone error", e)
+                    }
+
+                    alarmHandler.postDelayed(this, 2000)
+                }
+            }
+
+            alarmRunnable = task
+            task.run()
 
         } catch (e: Exception) {
-            Log.e(TAG, "Alert error", e)
+            Log.e(TAG, "Alarm error", e)
+            stopAlarm()
         }
+    }
+
+    private fun stopAlarm() {
+        alarmRunnable?.let {
+            alarmHandler.removeCallbacks(it)
+        }
+
+        alarmRunnable = null
+
+        try {
+            toneGenerator?.stopTone()
+            toneGenerator?.release()
+        } catch (_: Exception) {
+        }
+
+        toneGenerator = null
+        alarmUntil = 0L
     }
 
     private fun stopListening() {
         isRunning = false
+
+        stopAlarm()
 
         try {
             audioRecord?.stop()
         } catch (_: Exception) {
         }
 
-        audioRecord?.release()
+        try {
+            audioRecord?.release()
+        } catch (_: Exception) {
+        }
+
         audioRecord = null
+        listeningThread = null
     }
 
     private fun createNotificationChannel() {
@@ -191,7 +301,9 @@ class ClapListeningService : Service() {
             Notification.Builder(this, CHANNEL_ID)
                 .setContentTitle("Clap Finder is active")
                 .setContentText("Listening for a clap")
-                .setSmallIcon(android.R.drawable.ic_lock_silent_mode_off)
+                .setSmallIcon(
+                    android.R.drawable.ic_lock_silent_mode_off
+                )
                 .setOngoing(true)
                 .build()
         } else {
@@ -199,7 +311,9 @@ class ClapListeningService : Service() {
             Notification.Builder(this)
                 .setContentTitle("Clap Finder is active")
                 .setContentText("Listening for a clap")
-                .setSmallIcon(android.R.drawable.ic_lock_silent_mode_off)
+                .setSmallIcon(
+                    android.R.drawable.ic_lock_silent_mode_off
+                )
                 .setOngoing(true)
                 .build()
         }
