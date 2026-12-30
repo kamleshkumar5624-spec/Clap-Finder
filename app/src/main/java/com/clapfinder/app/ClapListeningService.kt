@@ -34,11 +34,16 @@ class ClapListeningService : Service() {
     private var lastClapTime = 0L
 
     companion object {
-        const val CHANNEL_ID = "clap_finder_channel"
-        const val ACTION_START = "START_LISTENING"
-        const val ACTION_STOP = "STOP_LISTENING"
-        private const val TAG = "ClapFinder"
-    }
+    const val CHANNEL_ID = "clap_finder_channel"
+
+    const val ACTION_START = "START_LISTENING"
+
+    const val ACTION_STOP = "STOP_LISTENING"
+
+    const val ACTION_STOP_ALARM = "STOP_ALARM"
+
+    private const val TAG = "ClapFinder"
+}
 
     override fun onCreate() {
         super.onCreate()
