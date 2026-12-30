@@ -1,9 +1,14 @@
+
 package com.clapfinder.app
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.background
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -17,21 +22,81 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 
 class MainActivity : ComponentActivity() {
+
+    private var listening by mutableStateOf(false)
+
+    private val permissionLauncher =
+        registerForActivityResult(
+            ActivityResultContracts.RequestMultiplePermissions()
+        ) { permissions ->
+            val micAllowed =
+                permissions[Manifest.permission.RECORD_AUDIO] == true ||
+                ContextCompat.checkSelfPermission(
+                    this,
+                    Manifest.permission.RECORD_AUDIO
+                ) == PackageManager.PERMISSION_GRANTED
+
+            if (micAllowed) {
+                startClapService()
+            }
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         setContent {
-            ClapFinderScreen()
+            ClapFinderScreen(
+                isListening = listening,
+                onStart = { requestPermissionsAndStart() },
+                onStop = { stopClapService() }
+            )
         }
+    }
+
+    private fun requestPermissionsAndStart() {
+        val permissions = mutableListOf(
+            Manifest.permission.RECORD_AUDIO
+        )
+
+        if (Build.VERSION.SDK_INT >= 33) {
+            permissions.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+
+        permissionLauncher.launch(permissions.toTypedArray())
+    }
+
+    private fun startClapService() {
+        val intent = Intent(this, ClapListeningService::class.java).apply {
+            action = ClapListeningService.ACTION_START
+        }
+
+        ContextCompat.startForegroundService(this, intent)
+        listening = true
+    }
+
+    private fun stopClapService() {
+        val intent = Intent(this, ClapListeningService::class.java).apply {
+            action = ClapListeningService.ACTION_STOP
+        }
+
+        startService(intent)
+        listening = false
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
     }
 }
 
 @Composable
-fun ClapFinderScreen() {
-    var isListening by remember { mutableStateOf(false) }
-
+fun ClapFinderScreen(
+    isListening: Boolean,
+    onStart: () -> Unit,
+    onStop: () -> Unit
+) {
     MaterialTheme {
         Surface(
             modifier = Modifier.fillMaxSize(),
@@ -45,21 +110,20 @@ fun ClapFinderScreen() {
                 verticalArrangement = Arrangement.Center
             ) {
                 Text(
-                    text = "CLAP FINDER",
+                    "CLAP FINDER",
                     fontSize = 30.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color.White
                 )
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(Modifier.height(12.dp))
 
                 Text(
-                    text = "Find your phone with a clap",
-                    color = Color.LightGray,
-                    fontSize = 15.sp
+                    "Find your phone with a clap",
+                    color = Color.LightGray
                 )
 
-                Spacer(modifier = Modifier.height(55.dp))
+                Spacer(Modifier.height(55.dp))
 
                 Icon(
                     imageVector = if (isListening)
@@ -74,7 +138,7 @@ fun ClapFinderScreen() {
                     modifier = Modifier.size(90.dp)
                 )
 
-                Spacer(modifier = Modifier.height(20.dp))
+                Spacer(Modifier.height(20.dp))
 
                 Text(
                     text = if (isListening)
@@ -85,10 +149,12 @@ fun ClapFinderScreen() {
                     fontSize = 18.sp
                 )
 
-                Spacer(modifier = Modifier.height(35.dp))
+                Spacer(Modifier.height(35.dp))
 
                 Button(
-                    onClick = { isListening = !isListening },
+                    onClick = {
+                        if (isListening) onStop() else onStart()
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(58.dp),
@@ -98,16 +164,19 @@ fun ClapFinderScreen() {
                     )
                 ) {
                     Text(
-                        text = if (isListening) "STOP" else "START LISTENING",
+                        text = if (isListening)
+                            "STOP LISTENING"
+                        else
+                            "START LISTENING",
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
 
-                Spacer(modifier = Modifier.height(25.dp))
+                Spacer(Modifier.height(25.dp))
 
                 Text(
-                    text = "Clap Finder • Version 1.0",
+                    "Clap Finder • Version 1.0",
                     color = Color.Gray,
                     fontSize = 12.sp
                 )
