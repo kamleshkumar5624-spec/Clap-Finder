@@ -57,17 +57,24 @@ class ClapListeningService : Service() {
     ): Int {
 
         when (intent?.action ?: ACTION_START) {
-            ACTION_STOP -> {
-                stopListening()
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
-            }
 
-            ACTION_START -> {
-                startForeground(1, createNotification())
-                startListening()
-            }
+    ACTION_STOP_ALARM -> {
+        alarmHandler.post {
+            stopAlarm()
         }
+    }
+
+    ACTION_STOP -> {
+        stopListening()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    ACTION_START -> {
+        startForeground(1, createNotification())
+        startListening()
+    }
+}
 
         return START_STICKY
     }
