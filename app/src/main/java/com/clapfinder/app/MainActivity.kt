@@ -66,7 +66,8 @@ class MainActivity : ComponentActivity() {
                 isListening = listening,
                 onGetStarted = { showHome = true },
                 onStart = { requestPermissionsAndStart() },
-                onStop = { stopClapService() }
+                onStop = { stopClapService() },
+                onStopAlarm = { stopAlarmOnly() }
             )
         }
     }
@@ -96,6 +97,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun stopAlarmOnly() {
+        val intent = Intent(this, ClapListeningService::class.java).apply {
+            action = ClapListeningService.ACTION_STOP_ALARM
+        }
+
+        try {
+            startService(intent)
+        } catch (_: Exception) {
+        }
+    }
+
     private fun stopClapService() {
         val intent = Intent(this, ClapListeningService::class.java).apply {
             action = ClapListeningService.ACTION_STOP
@@ -112,7 +124,8 @@ fun ClapFinderApp(
     isListening: Boolean,
     onGetStarted: () -> Unit,
     onStart: () -> Unit,
-    onStop: () -> Unit
+    onStop: () -> Unit,
+    onStopAlarm: () -> Unit
 ) {
     MaterialTheme {
         Surface(
@@ -136,7 +149,8 @@ fun ClapFinderApp(
                     HomeScreen(
                         isListening = isListening,
                         onStart = onStart,
-                        onStop = onStop
+                        onStop = onStop,
+                        onStopAlarm = onStopAlarm
                     )
                 } else {
                     WelcomeScreen(onGetStarted)
@@ -160,10 +174,7 @@ fun WelcomeScreen(onGetStarted: () -> Unit) {
         Box(
             modifier = Modifier
                 .size(150.dp)
-                .background(
-                    Color(0xFF173B3C),
-                    CircleShape
-                )
+                .background(Color(0xFF173B3C), CircleShape)
                 .border(1.dp, Green.copy(alpha = 0.5f), CircleShape),
             contentAlignment = Alignment.Center
         ) {
@@ -178,7 +189,7 @@ fun WelcomeScreen(onGetStarted: () -> Unit) {
         Spacer(Modifier.height(38.dp))
 
         Text(
-            text = "CLAP FINDER",
+            "CLAP FINDER",
             color = Color.White,
             fontSize = 32.sp,
             fontWeight = FontWeight.ExtraBold,
@@ -188,7 +199,7 @@ fun WelcomeScreen(onGetStarted: () -> Unit) {
         Spacer(Modifier.height(14.dp))
 
         Text(
-            text = "Your phone is just one clap away.",
+            "Your phone is just one clap away.",
             color = Muted,
             fontSize = 16.sp,
             textAlign = TextAlign.Center
@@ -197,7 +208,7 @@ fun WelcomeScreen(onGetStarted: () -> Unit) {
         Spacer(Modifier.height(12.dp))
 
         Text(
-            text = "Find your misplaced phone with a simple clap.",
+            "Find your misplaced phone with a simple clap.",
             color = Color(0xFF78899F),
             fontSize = 13.sp,
             textAlign = TextAlign.Center
@@ -245,7 +256,8 @@ fun WelcomeScreen(onGetStarted: () -> Unit) {
 fun HomeScreen(
     isListening: Boolean,
     onStart: () -> Unit,
-    onStop: () -> Unit
+    onStop: () -> Unit,
+    onStopAlarm: () -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -302,7 +314,8 @@ fun HomeScreen(
         Spacer(Modifier.height(28.dp))
 
         Text(
-            if (isListening) "LISTENING..." else "READY TO FIND YOUR PHONE?",
+            if (isListening) "LISTENING..."
+            else "READY TO FIND YOUR PHONE?",
             color = if (isListening) Green else Color.White,
             fontSize = 17.sp,
             fontWeight = FontWeight.Bold
@@ -320,7 +333,28 @@ fun HomeScreen(
             textAlign = TextAlign.Center
         )
 
-        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.height(30.dp))
+
+        if (isListening) {
+            Button(
+                onClick = onStopAlarm,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(58.dp),
+                shape = RoundedCornerShape(18.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFFB94C55)
+                )
+            ) {
+                Text(
+                    "STOP ALARM",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+        }
 
         Button(
             onClick = {
@@ -332,7 +366,7 @@ fun HomeScreen(
             shape = RoundedCornerShape(18.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = if (isListening)
-                    Color(0xFFB94C55)
+                    Color(0xFF34445A)
                 else
                     Color(0xFF16845F)
             )
@@ -345,7 +379,18 @@ fun HomeScreen(
             )
         }
 
-        Spacer(Modifier.height(25.dp))
+        Spacer(Modifier.height(12.dp))
+
+        if (isListening) {
+            Text(
+                "Stop Alarm silences the sound. Listening continues.",
+                color = Muted,
+                fontSize = 11.sp,
+                textAlign = TextAlign.Center
+            )
+        }
+
+        Spacer(Modifier.weight(1f))
 
         Text(
             "Clap Finder • Version 1.0",
