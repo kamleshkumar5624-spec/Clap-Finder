@@ -147,7 +147,6 @@ class MainActivity : ComponentActivity() {
             )?.getTitle(this) ?: "Default alarm"
 
         setContent {
-
             ClapFinderApp(
                 showHome = setupComplete,
                 isListening = listening,
@@ -203,7 +202,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestPermissionsAndStart() {
-
         val permissions = mutableListOf(
             Manifest.permission.RECORD_AUDIO
         )
@@ -220,7 +218,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startClapService() {
-
         val intent = Intent(
             this,
             ClapListeningService::class.java
@@ -236,13 +233,12 @@ class MainActivity : ComponentActivity() {
 
             listening = true
 
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             listening = false
         }
     }
 
     private fun stopAlarmOnly() {
-
         val intent = Intent(
             this,
             ClapListeningService::class.java
@@ -257,7 +253,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun stopClapService() {
-
         val intent = Intent(
             this,
             ClapListeningService::class.java
@@ -278,7 +273,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openRingtonePicker() {
-
         val savedUri = prefs.getString(
             "ringtone_uri",
             null
@@ -331,7 +325,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun previewSelectedRingtone() {
-
         try {
             previewRingtone?.stop()
 
@@ -384,18 +377,15 @@ fun ClapFinderApp(
     onLanguageChange: (String) -> Unit,
     onVibrationChange: (Boolean) -> Unit
 ) {
-
     var showSettings by remember {
         mutableStateOf(false)
     }
 
     MaterialTheme {
-
         Surface(
             modifier = Modifier.fillMaxSize(),
             color = Background
         ) {
-
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -409,15 +399,11 @@ fun ClapFinderApp(
                         )
                     )
             ) {
-
                 if (!showHome) {
-
                     WelcomeScreen(
                         onGetStarted = onGetStarted
                     )
-
                 } else if (showSettings) {
-
                     SettingsScreen(
                         language = language,
                         ringtoneTitle = ringtoneTitle,
@@ -430,9 +416,7 @@ fun ClapFinderApp(
                         onLanguageChange = onLanguageChange,
                         onVibrationChange = onVibrationChange
                     )
-
                 } else {
-
                     HomeScreen(
                         isListening = isListening,
                         language = language,
@@ -453,7 +437,6 @@ fun ClapFinderApp(
 fun WelcomeScreen(
     onGetStarted: () -> Unit
 ) {
-
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -461,7 +444,6 @@ fun WelcomeScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-
         Box(
             modifier = Modifier
                 .size(150.dp)
@@ -476,7 +458,6 @@ fun WelcomeScreen(
                 ),
             contentAlignment = Alignment.Center
         ) {
-
             Icon(
                 imageVector = Icons.Default.GraphicEq,
                 contentDescription = "Sound waves",
@@ -525,7 +506,6 @@ fun WelcomeScreen(
                 containerColor = Color(0xFF176C55)
             )
         ) {
-
             Text(
                 "GET STARTED  →",
                 color = Color.White,
@@ -553,7 +533,6 @@ fun HomeScreen(
     onStopAlarm: () -> Unit,
     onSettings: () -> Unit
 ) {
-
     val hindi = language == "hi"
 
     Column(
@@ -562,13 +541,11 @@ fun HomeScreen(
             .padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-
             Text(
                 "CLAP FINDER",
                 color = Color.White,
@@ -577,7 +554,6 @@ fun HomeScreen(
             )
 
             IconButton(onClick = onSettings) {
-
                 Icon(
                     Icons.Default.Settings,
                     contentDescription = "Settings",
@@ -616,7 +592,6 @@ fun HomeScreen(
                 ),
             contentAlignment = Alignment.Center
         ) {
-
             Icon(
                 imageVector = if (isListening)
                     Icons.Default.Mic
@@ -634,7 +609,7 @@ fun HomeScreen(
             if (isListening) {
                 if (hindi) "सुन रहा है..." else "LISTENING..."
             } else {
-                if (hindi) "फोन खोजने के लिए तैयार?" 
+                if (hindi) "फोन खोजने के लिए तैयार?"
                 else "READY TO FIND YOUR PHONE?"
             },
             color = if (isListening) Green else Color.White,
@@ -664,7 +639,6 @@ fun HomeScreen(
         Spacer(Modifier.height(30.dp))
 
         if (isListening) {
-
             Button(
                 onClick = onStopAlarm,
                 modifier = Modifier
@@ -675,7 +649,6 @@ fun HomeScreen(
                     containerColor = Color(0xFFB94C55)
                 )
             ) {
-
                 Text(
                     if (hindi) "अलार्म बंद करें"
                     else "STOP ALARM",
@@ -703,7 +676,6 @@ fun HomeScreen(
                     Color(0xFF16845F)
             )
         ) {
-
             Text(
                 if (isListening) {
                     if (hindi) "सुनना बंद करें"
@@ -740,7 +712,6 @@ fun SettingsScreen(
     onLanguageChange: (String) -> Unit,
     onVibrationChange: (Boolean) -> Unit
 ) {
-
     val hindi = language == "hi"
 
     Column(
@@ -748,191 +719,212 @@ fun SettingsScreen(
             .fillMaxSize()
             .padding(22.dp)
     ) {
-
         Row(
             verticalAlignment = Alignment.CenterVertically
         ) {
+            IconButton(onClick = onBack) {
+                  Icon(
+                    Icons.Default.ArrowBack,
+                    contentDescription = "Back",
+                    tint = Green
+                )
+            }
 
-            Icon(
-    Icons.Default.MusicNote,
-    contentDescription = null,
-    tint = Green
-)
-
-Spacer(Modifier.width(12.dp))
-
-Column(
-    modifier = Modifier.weight(1f)
-) {
-    Text(
-        if (hindi) "रिंगटोन" else "Ringtone",
-        color = Color.White,
-        fontWeight = FontWeight.Bold
-    )
-
-    Text(
-        ringtoneTitle,
-        color = Muted,
-        fontSize = 12.sp
-    )
-}
-}
-
-Spacer(Modifier.height(14.dp))
-
-Row(
-    modifier = Modifier.fillMaxWidth(),
-    horizontalArrangement = Arrangement.spacedBy(10.dp)
-) {
-    Button(
-        onClick = onChooseRingtone,
-        modifier = Modifier.weight(1f),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = Color(0xFF176C55)
-        )
-    ) {
-        Text(if (hindi) "बदलें" else "CHANGE")
-    }
-
-    OutlinedButton(
-        onClick = onPreviewRingtone,
-        modifier = Modifier.weight(1f)
-    ) {
-        Icon(
-            Icons.Default.PlayArrow,
-            contentDescription = null
-        )
-
-        Text(if (hindi) "सुनें" else "PREVIEW")
-    }
-}
-}
-
-Spacer(Modifier.height(14.dp))
-
-// Vibration setting
-SettingCard {
-    Row(
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            Icons.Default.Vibration,
-            contentDescription = null,
-            tint = Green
-        )
-
-        Spacer(Modifier.width(12.dp))
-
-        Column(
-            modifier = Modifier.weight(1f)
-        ) {
             Text(
-                if (hindi) "वाइब्रेशन" else "Vibration",
+                if (hindi) "सेटिंग्स" else "Settings",
                 color = Color.White,
+                fontSize = 24.sp,
                 fontWeight = FontWeight.Bold
             )
-
-            Text(
-                if (vibrationEnabled) {
-                    if (hindi) "चालू" else "ON"
-                } else {
-                    if (hindi) "बंद" else "OFF"
-                },
-                color = Muted,
-                fontSize = 12.sp
-            )
         }
 
-        Switch(
-            checked = vibrationEnabled,
-            onCheckedChange = onVibrationChange
+        Spacer(Modifier.height(20.dp))
+
+        // Ringtone Setting
+        SettingCard {
+            Row(
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    Icons.Default.MusicNote,
+                    contentDescription = null,
+                    tint = Green
+                )
+
+                Spacer(Modifier.width(12.dp))
+
+                Column(
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        if (hindi) "रिंगटोन" else "Ringtone",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    Text(
+                        ringtoneTitle,
+                        color = Muted,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Button(
+                    onClick = onChooseRingtone,
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF176C55)
+                    )
+                ) {
+                    Text(if (hindi) "बदलें" else "CHANGE")
+                }
+
+                OutlinedButton(
+                    onClick = onPreviewRingtone,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        Icons.Default.PlayArrow,
+                        contentDescription = null
+                    )
+
+                    Text(if (hindi) "सुनें" else "PREVIEW")
+                }
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        // Vibration Setting
+        SettingCard {
+            Row(
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    Icons.Default.Vibration,
+                    contentDescription = null,
+                    tint = Green
+                )
+
+                Spacer(Modifier.width(12.dp))
+
+                Column(
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        if (hindi) "वाइब्रेशन" else "Vibration",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    Text(
+                        if (vibrationEnabled) {
+                            if (hindi) "चालू" else "ON"
+                        } else {
+                            if (hindi) "बंद" else "OFF"
+                        },
+                        color = Muted,
+                        fontSize = 12.sp
+                    )
+                }
+
+                Switch(
+                    checked = vibrationEnabled,
+                    onCheckedChange = onVibrationChange
+                )
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        // Language Setting
+        SettingCard {
+            Row(
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    Icons.Default.Language,
+                    contentDescription = null,
+                    tint = Green
+                )
+
+                Spacer(Modifier.width(12.dp))
+
+                Text(
+                    if (hindi) "भाषा" else "Language",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Button(
+                    onClick = {
+                        onLanguageChange("en")
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (language == "en")
+                            Color(0xFF176C55)
+                        else
+                            Color(0xFF26364A)
+                    )
+                ) {
+                    Text("English")
+                }
+
+                Button(
+                    onClick = {
+                        onLanguageChange("hi")
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (language == "hi")
+                            Color(0xFF176C55)
+                        else
+                            Color(0xFF26364A)
+                    )
+                ) {
+                    Text("हिन्दी")
+                }
+            }
+        }
+
+        Spacer(Modifier.weight(1f))
+
+        HorizontalDivider(
+            color = Color(0xFF26364A)
         )
-    }
-}
 
-Spacer(Modifier.height(14.dp))
-
-// Language setting
-SettingCard {
-    Row(
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            Icons.Default.Language,
-            contentDescription = null,
-            tint = Green
-        )
-
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.height(16.dp))
 
         Text(
-            if (hindi) "भाषा" else "Language",
+            if (hindi) "ऐप वर्जन" else "APP VERSION",
+            color = Muted,
+            fontSize = 12.sp
+        )
+
+        Text(
+            APP_VERSION,
             color = Color.White,
+            fontSize = 15.sp,
             fontWeight = FontWeight.Bold
         )
+
+        Spacer(Modifier.height(12.dp))
     }
-
-    Spacer(Modifier.height(14.dp))
-
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Button(
-            onClick = {
-                onLanguageChange("en")
-            },
-            modifier = Modifier.weight(1f),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = if (language == "en")
-                    Color(0xFF176C55)
-                else
-                    Color(0xFF26364A)
-            )
-        ) {
-            Text("English")
-        }
-
-        Button(
-            onClick = {
-                onLanguageChange("hi")
-            },
-            modifier = Modifier.weight(1f),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = if (language == "hi")
-                    Color(0xFF176C55)
-                else
-                    Color(0xFF26364A)
-            )
-        ) {
-            Text("हिन्दी")
-        }
-    }
-}
-
-Spacer(Modifier.weight(1f))
-
-HorizontalDivider(
-    color = Color(0xFF26364A)
-)
-
-Spacer(Modifier.height(16.dp))
-
-Text(
-    if (hindi) "ऐप वर्जन" else "APP VERSION",
-    color = Muted,
-    fontSize = 12.sp
-)
-
-Text(
-    APP_VERSION,
-    color = Color.White,
-    fontSize = 15.sp,
-    fontWeight = FontWeight.Bold
-)
-
-Spacer(Modifier.height(12.dp))
-}
 }
 
 @Composable
