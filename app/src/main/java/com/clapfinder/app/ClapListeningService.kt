@@ -5,45 +5,63 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.media.AudioFormat
-import android.media.AudioRecord
 import android.media.AudioManager
+import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.media.Ringtone
+import android.media.RingtoneManager
 import android.media.ToneGenerator
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
+import android.os.VibrationEffect
+import android.os.Vibrator
 import android.util.Log
+import kotlin.math.abs
 import kotlin.math.sqrt
 
 class ClapListeningService : Service() {
 
     private var audioRecord: AudioRecord? = null
-    @Volatile private var isRunning = false
+
+    @Volatile
+    private var isRunning = false
+
+    @Volatile
+    private var alarmActive = false
+
+    @Volatile
+    private var suppressUntil = 0L
+
     private var listeningThread: Thread? = null
 
     private val alarmHandler = Handler(Looper.getMainLooper())
+
+    private var ringtone: Ringtone? = null
     private var toneGenerator: ToneGenerator? = null
+    private var vibrator: Vibrator? = null
+
     private var alarmUntil = 0L
     private var alarmRunnable: Runnable? = null
 
     private var lastClapTime = 0L
 
     companion object {
-    const val CHANNEL_ID = "clap_finder_channel"
+        const val CHANNEL_ID = "clap_finder_channel"
+        const val ACTION_START = "START_LISTENING"
+        const val ACTION_STOP = "STOP_LISTENING"
+        const val ACTION_STOP_ALARM = "STOP_ALARM"
 
-    const val ACTION_START = "START_LISTENING"
-
-    const val ACTION_STOP = "STOP_LISTENING"
-
-    const val ACTION_STOP_ALARM = "STOP_ALARM"
-
-    private const val TAG = "ClapFinder"
-}
+        private const val TAG = "ClapFinder"
+        private const val PREFS = "clap_finder_settings"
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -58,23 +76,28 @@ class ClapListeningService : Service() {
 
         when (intent?.action ?: ACTION_START) {
 
-    ACTION_STOP_ALARM -> {
-        alarmHandler.post {
-            stopAlarm()
+            ACTION_STOP_ALARM -> {
+                alarmHandler.post {
+                    stopAlarm()
+                }
+            }
+
+            ACTION_STOP -> {
+                stopListening()
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
+
+            ACTION_START -> {
+                startForeground(1, createNotification())
+                getSharedPreferences(PREFS, MODE_PRIVATE)
+                    .edit()
+                    .putBoolean("listening_enabled", true)
+                    .apply()
+
+                startListening()
+            }
         }
-    }
-
-    ACTION_STOP -> {
-        stopListening()
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
-    }
-
-    ACTION_START -> {
-        startForeground(1, createNotification())
-        startListening()
-    }
-}
 
         return START_STICKY
     }
@@ -103,7 +126,7 @@ class ClapListeningService : Service() {
                 sampleRate,
                 AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT,
-                maxOf(minBuffer, frameSize * 2 * 4)
+                maxOf(minBuffer, frameSize * 8)
             )
 
             if (recorder.state != AudioRecord.STATE_INITIALIZED) {
@@ -122,9 +145,12 @@ class ClapListeningService : Service() {
                 )
 
                 val buffer = ShortArray(frameSize)
+
                 var noiseFloor = 500.0
+                var previousRms = 0.0
 
                 while (isRunning) {
+
                     val read = recorder.read(
                         buffer,
                         0,
@@ -139,8 +165,9 @@ class ClapListeningService : Service() {
                     var differenceEnergy = 0.0
 
                     for (i in 0 until read) {
+
                         val value = buffer[i].toInt()
-                        val absolute = kotlin.math.abs(value)
+                        val absolute = abs(value)
 
                         if (absolute > peak) {
                             peak = absolute
@@ -151,7 +178,8 @@ class ClapListeningService : Service() {
                         if (i > 0) {
                             val previous = buffer[i - 1].toInt()
 
-                            if ((value >= 0 && previous < 0) ||
+                            if (
+                                (value >= 0 && previous < 0) ||
                                 (value < 0 && previous >= 0)
                             ) {
                                 zeroCrossings++
@@ -167,39 +195,57 @@ class ClapListeningService : Service() {
 
                     val rms = sqrt(sum / read)
                     val crest = peak / (rms + 1.0)
-                    val zeroCrossingRate =
+
+                    val zcr =
                         zeroCrossings.toDouble() / read
 
                     val highFrequencyRatio =
                         differenceEnergy / (sum + 1.0)
 
-                    // धीरे-धीरे background noise का स्तर सीखें
-                    if (rms < 2500) {
+                    // Background noise धीरे-धीरे सीखें
+                    if (rms < 1800) {
                         noiseFloor =
-                            noiseFloor * 0.95 + rms * 0.05
+                            noiseFloor * 0.97 + rms * 0.03
                     }
 
                     val threshold =
-                        maxOf(2600.0, noiseFloor * 4.5)
+                        maxOf(2400.0, noiseFloor * 3.8)
 
-                    val clapDetected =
+                    // ताली में अचानक तेज आवाज आने की जाँच
+                    val suddenRise =
+                        rms > maxOf(
+                            previousRms * 1.55,
+                            1400.0
+                        )
+
+                    previousRms = rms
+
+                    val possibleClap =
                         rms > threshold &&
-                        peak > 10000 &&
-                        crest > 2.0 &&
-                        zeroCrossingRate > 0.08 &&
-                        highFrequencyRatio > 0.35
+                        peak > 9000 &&
+                        crest > 2.7 &&
+                        zcr > 0.10 &&
+                        highFrequencyRatio > 0.45 &&
+                        suddenRise
 
-                    if (clapDetected) {
-                        val now = SystemClock.elapsedRealtime()
+                    if (!possibleClap) continue
 
-                        if (now - lastClapTime > 900) {
-                            lastClapTime = now
+                    val now = SystemClock.elapsedRealtime()
 
-                            Log.d(TAG, "Possible clap detected")
+                    // अलार्म की आवाज को नई ताली न समझें
+                    if (alarmActive) continue
 
-                            alarmHandler.post {
-                                startAlarm()
-                            }
+                    // STOP ALARM के तुरंत बाद पुरानी आवाज को अनदेखा करें
+                    if (now < suppressUntil) continue
+
+                    if (now - lastClapTime > 1100) {
+
+                        lastClapTime = now
+
+                        Log.d(TAG, "Possible clap detected")
+
+                        alarmHandler.post {
+                            startAlarm()
                         }
                     }
                 }
@@ -216,39 +262,100 @@ class ClapListeningService : Service() {
     }
 
     private fun startAlarm() {
-        // हर नई ताली पर अलार्म की अवधि फिर से 2 मिनट करें
-        alarmUntil = SystemClock.elapsedRealtime() + 120000L
 
-        if (alarmRunnable != null) return
+        alarmUntil =
+            SystemClock.elapsedRealtime() + 120000L
+
+        if (alarmActive) return
+
+        alarmActive = true
 
         try {
-            toneGenerator = ToneGenerator(
-                AudioManager.STREAM_ALARM,
-                100
+            val prefs = getSharedPreferences(
+                PREFS,
+                MODE_PRIVATE
             )
+
+            val savedUri = prefs.getString(
+                "ringtone_uri",
+                null
+            )
+
+            val selectedUri = savedUri?.let {
+                Uri.parse(it)
+            } ?: RingtoneManager.getDefaultUri(
+                RingtoneManager.TYPE_ALARM
+            )
+
+            ringtone = RingtoneManager.getRingtone(
+                this,
+                selectedUri
+            )
+
+            ringtone?.let {
+                it.audioAttributes =
+                    android.media.AudioAttributes.Builder()
+                        .setUsage(
+                            android.media.AudioAttributes.USAGE_ALARM
+                        )
+                        .setContentType(
+                            android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION
+                        )
+                        .build()
+
+                if (Build.VERSION.SDK_INT >= 28) {
+                    it.isLooping = true
+                }
+
+                it.play()
+            }
+
+            // Backup tone यदि चुनी हुई ringtone उपलब्ध न हो
+            if (ringtone == null) {
+                toneGenerator = ToneGenerator(
+                    AudioManager.STREAM_ALARM,
+                    100
+                )
+                toneGenerator?.startTone(
+                    ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD,
+                    1800
+                )
+            }
+
+            val vibrationEnabled = prefs.getBoolean(
+                "vibration_enabled",
+                true
+            )
+
+            if (vibrationEnabled) {
+                startVibration()
+            }
 
             val task = object : Runnable {
                 override fun run() {
-                    if (SystemClock.elapsedRealtime() >= alarmUntil) {
+
+                    if (
+                        !alarmActive ||
+                        SystemClock.elapsedRealtime() >= alarmUntil
+                    ) {
                         stopAlarm()
                         return
                     }
 
-                    try {
-                        toneGenerator?.startTone(
-                            ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD,
-                            1800
-                        )
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Alarm tone error", e)
+                    // पुराने Android versions पर ringtone दोबारा चलाएँ
+                    if (
+                        Build.VERSION.SDK_INT < 28 &&
+                        ringtone?.isPlaying != true
+                    ) {
+                        ringtone?.play()
                     }
 
-                    alarmHandler.postDelayed(this, 2000)
+                    alarmHandler.postDelayed(this, 2500)
                 }
             }
 
             alarmRunnable = task
-            task.run()
+            alarmHandler.postDelayed(task, 2500)
 
         } catch (e: Exception) {
             Log.e(TAG, "Alarm error", e)
@@ -256,12 +363,52 @@ class ClapListeningService : Service() {
         }
     }
 
+    private fun startVibration() {
+        try {
+            vibrator = getSystemService(
+                Context.VIBRATOR_SERVICE
+            ) as Vibrator
+
+            val pattern = longArrayOf(
+                0, 500, 350, 500, 700
+            )
+
+            if (Build.VERSION.SDK_INT >= 26) {
+                vibrator?.vibrate(
+                    VibrationEffect.createWaveform(
+                        pattern,
+                        0
+                    )
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator?.vibrate(pattern, 0)
+            }
+
+        } catch (e: Exception) {
+            Log.e(TAG, "Vibration error", e)
+        }
+    }
+
     private fun stopAlarm() {
+
         alarmRunnable?.let {
             alarmHandler.removeCallbacks(it)
         }
 
         alarmRunnable = null
+        alarmActive = false
+
+        // थोड़ी देर तक alarm की बची हुई आवाज ignore करें
+        suppressUntil =
+            SystemClock.elapsedRealtime() + 1200L
+
+        try {
+            ringtone?.stop()
+        } catch (_: Exception) {
+        }
+
+        ringtone = null
 
         try {
             toneGenerator?.stopTone()
@@ -270,18 +417,33 @@ class ClapListeningService : Service() {
         }
 
         toneGenerator = null
+
+        try {
+            vibrator?.cancel()
+        } catch (_: Exception) {
+        }
+
+        vibrator = null
         alarmUntil = 0L
     }
 
     private fun stopListening() {
+
         isRunning = false
 
         stopAlarm()
+
+        getSharedPreferences(PREFS, MODE_PRIVATE)
+            .edit()
+            .putBoolean("listening_enabled", false)
+            .apply()
 
         try {
             audioRecord?.stop()
         } catch (_: Exception) {
         }
+
+        listeningThread?.interrupt()
 
         try {
             audioRecord?.release()
@@ -294,6 +456,7 @@ class ClapListeningService : Service() {
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+
             val channel = NotificationChannel(
                 CHANNEL_ID,
                 "Clap Finder Listening",
@@ -309,7 +472,9 @@ class ClapListeningService : Service() {
     }
 
     private fun createNotification(): Notification {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+
+        return if (Build.VERSION.SDK_INT >= 26) {
+
             Notification.Builder(this, CHANNEL_ID)
                 .setContentTitle("Clap Finder is active")
                 .setContentText("Listening for a clap")
@@ -318,7 +483,9 @@ class ClapListeningService : Service() {
                 )
                 .setOngoing(true)
                 .build()
+
         } else {
+
             @Suppress("DEPRECATION")
             Notification.Builder(this)
                 .setContentTitle("Clap Finder is active")
